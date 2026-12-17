@@ -43,15 +43,16 @@ dialog{max-width:94vw;width:560px;padding:24px;color:var(--t);border-radius:30px
 dialog::backdrop{background:rgba(10,30,60,.28);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}dialog li{margin:8px 0}dialog h3{margin-top:0}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){h1,#msg,.wrap,dialog{background:rgba(255,255,255,.92)}}
 #bgAnim{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.34}#bgAnim svg{width:100%;height:100%}
+.spacer{flex:1}.who{font-weight:600;color:var(--m);font-size:12.5px}
 </style></head><body>
 <div id="bgAnim" aria-hidden="true"></div>
 <h1><span>Store schedule portal</span><img src="time-management.svg" alt="Animated clock and calendar" width="96" height="96"></h1>
-<div class="bar"><button id="vs">JP Method</button><button id="ve">Back Office Method</button><button id="vm">Employees</button><button id="prev" aria-label="Previous two weeks">‹</button><b id="range"></b><button id="next" aria-label="Next two weeks">›</button></div>
+<div class="bar"><button id="vs">JP Format</button><button id="ve">Back Office Format</button><button id="vm">Employees</button><button id="prev" aria-label="Previous two weeks">‹</button><b id="range"></b><button id="next" aria-label="Next two weeks">›</button><span class="spacer"></span><button id="save" class="on">Save</button><button id="logout">Logout</button></div>
 <div class="bar"><label>Upload Excel, first day <input type="date" id="start"></label><input type="file" id="file" accept=".xlsx,.xls,.csv"></div>
 <div class="bar"><button id="copy">Copy previous 2 weeks</button><button id="addE">Add employee</button><button id="addS">Add store</button><button id="exp">Export Excel</button><button id="clr" style="color:#9a2410;border-color:#9a2410">All Clear</button></div>
 <div id="msg" role="status">Loading schedule…</div><div class="wrap"><table id="g"></table></div>
-<dialog id="dlg"></dialog><datalist id="empl"></datalist>
-<dialog id="login"><h3>Sign in</h3><p>Enter the portal passcode.</p><input type="password" id="pw" autocomplete="current-password" aria-label="Passcode"><p class="err" id="lerr" role="alert"></p><button id="lgo" class="on">Open portal</button></dialog>
+<dialog id="dlg"></dialog><dialog id="bye"><h3>You have been logged out</h3><p>The schedule has been cleared from this screen.</p><button id="back" class="on">Open portal again</button></dialog><datalist id="empl"></datalist>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -59,42 +60,39 @@ const iso=d=>d.toISOString().slice(0,10),add=(s,n)=>{const d=new Date(s+'T00:00Z
 const nice=s=>new Date(s+'T00:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'});
 const today=()=>new Date().toLocaleDateString('en-CA'),A0='2026-11-30';
 const periodStart=t=>add(A0,Math.max(0,Math.floor((Date.parse(t)-Date.parse(A0))/864e5/14))*14);
-let days={},L={emps:[],stores:[],former:[],info:{}},P=[],view='s',from=periodStart(today()),queue=[],last='',lastSay=0,pass='';
-try{pass=sessionStorage.getItem('pp')||''}catch(e){}
+let days={},L={emps:[],stores:[],former:[],info:{}},P=[],view='s',from=periodStart(today()),queue=[],last='',lastSay=0,out=false;
 const dates=()=>Array.from({length:14},(_,i)=>add(from,i));
 const get=(d,e)=>(days[d]||{})[e]||'';
 const gone=e=>L.former.includes(e),assigned=v=>v&&v!=='Off';
 function setMsg(t,bad){$('msg').textContent=t;$('msg').className=bad?'bad':''}
 function say(t,bad){lastSay=Date.now();setMsg(t,bad)}
 function status(){if(Date.now()-lastSay<6000)return;const q=Object.values(days).flatMap(Object.values).filter(v=>v[0]==='?').length;
- setMsg(q?`${q} entries list more than one store (highlighted in Back Office Method). Pick one for each.`:'Schedule up to date.',q)}
+ setMsg(q?`${q} entries list more than one store (highlighted in Back Office Format). Pick one for each.`:'Schedule up to date.',q)}
 // ---- server access
 async function api(path,body){
- const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'content-type':'application/json','x-passcode':pass},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+ const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
  let j={};try{j=await r.json()}catch(e){}
- if(r.status===401){login(pass?j.error:'');throw new Error('auth')}
  if(!r.ok){const e=new Error(j.error||'Request failed');e.status=r.status;e.data=j;throw e}
  return j}
 function apply(j){days=j.days;L={emps:j.lists.emps,stores:j.lists.stores,former:j.lists.former||[],info:j.lists.info||{}};last=JSON.stringify(j);render()}
 async function load(){
- if(document.hidden||$('login').open)return;
+ if(document.hidden||out)return;
  try{const j=await api('state'),a=document.activeElement;
   if(JSON.stringify(j)===last)return;
   if($('dlg').open||(a&&(a.tagName==='SELECT'||a.tagName==='INPUT')&&a.closest('#g')))return; // do not disturb someone mid-edit; the next poll catches up
   apply(j);status()}
  catch(e){if(e.message!=='auth')setMsg(e.status===500?e.message:'Connection lost. Retrying…',1)}}
-function login(err){$('lerr').textContent=err||'';if(!$('login').open)$('login').showModal();$('pw').focus()}
-$('login').addEventListener('cancel',e=>e.preventDefault());
-async function submitLogin(){pass=$('pw').value;try{sessionStorage.setItem('pp',pass)}catch(e){}$('pw').value='';
- try{apply(await api('state'));$('login').close();status()}catch(e){if(e.message!=='auth')$('lerr').textContent=e.message}}
-$('lgo').onclick=submitLogin;$('pw').onkeydown=e=>{if(e.key==='Enter')submitLogin()};
-async function call(path,body,fail){try{apply(await api(path,body));return true}catch(e){if(e.message!=='auth')say(fail||e.message,1);render();return false}}
+const unsaved=[]; // changes that could not reach the server; the Save button retries them
+const lost=e=>!e.status||e.status>=500;
+async function call(path,body,fail){try{apply(await api(path,body));return true}catch(e){
+ if(lost(e))unsaved.push({path,body});
+ if(e.message!=='auth')say(lost(e)?'Not saved yet. Click Save to try again.':(fail||e.message),1);render();return false}}
 const bulk=changes=>changes.length?call('bulk',{changes},'Not saved. Check your connection and try again.'):Promise.resolve(true);
 const put=(d,c)=>bulk(Object.entries(c).map(([emp,store])=>({date:d,emp,store})));
 const saveList=nl=>call('lists',{lists:nl});
 async function assign(d,e,v,isNew){
  try{apply(await api('assign',{date:d,emp:e,store:v,mode:isNew?'add':'set'}));say(`Saved: ${e}, ${nice(d)}: ${v||'cleared'}.`)}
- catch(x){if(x.message==='auth')return;render();
+ catch(x){if(lost(x)){unsaved.push({path:'assign',body:{date:d,emp:e,store:v,mode:isNew?'add':'set'}});render();if(x.message!=='auth')say('Not saved yet. Click Save to try again.',1);return}render();
   say(x.status===409?`Blocked: ${e} is already at ${x.data.current} on ${nice(d)}. Remove that assignment first.`:x.message,1)}}
 // ---- views
 const opt=(v,t,sel)=>`<option value="${esc(v)}"${sel?' selected':''}>${esc(t)}</option>`;
@@ -126,8 +124,7 @@ $('g').onclick=ev=>{const t=ev.target;if(t.dataset.rm!==undefined)assign(t.datas
  const {ed,del,res}=t.dataset,a=[...L.emps,...L.former];
  if(ed!==undefined)form(a[ed]);if(del!==undefined)remove(a[del]);
  if(res!==undefined)saveList({...L,emps:[...L.emps,a[res]],former:L.former.filter(x=>x!==a[res])})};
-$('vs').onclick=()=>{view='s';render()};$('ve').onclick=()=>{view='e';render()};$('vm').onclick=()=>{view='m';render()};
-$('prev').onclick=()=>{from=add(from,-14);render()};$('next').onclick=()=>{from=add(from,14);render()};
+$('vs').onclick=()=>{view='s';render()};$('ve').onclick=()=>{view='e';render()};$('vm').onclick=()=>{view='m';render()};$('prev').onclick=()=>{from=add(from,-14);render()};$('next').onclick=()=>{from=add(from,14);render()};
 function ask(body,ok,label='Save'){const g=$('dlg');g.innerHTML=body+'<div class="bar" style="margin-top:14px"><button id="ok" class="on">'+label+'</button><button id="no">Cancel</button></div>';g.showModal();
  $('no').onclick=()=>g.close();$('ok').onclick=async()=>{await ok();g.close()}}
 const badName=n=>!n||n.length>80||/[.\/\\~*\[\]?]/.test(n);
@@ -164,7 +161,7 @@ $('file').onchange=async ev=>{
   const head=rows[0].map(x=>String(x).trim()),dc=head.map(x=>x.toLowerCase()).lastIndexOf('date'),start=$('start').value;
   if(dc<0||!start)return say(dc<0?'No "Date" column found in the first row.':'Choose the first day, then upload again.',1);
   const find=(list,n)=>list.find(x=>x.toLowerCase()===n.toLowerCase());
-  const emps=[...L.emps],plan={},issues=[],skipped=new Set();let r=0;
+  const emps=[...L.emps],plan={},issues=[],skipped=new Set(),unknown=new Set();let r=0;
   for(const row of rows.slice(1)){
    if(String(row[dc]).trim()==='')continue;const d=add(start,r++);
    if(Number(row[dc])<32&&Number(row[dc])!==+d.slice(8))return say(`The file says day ${row[dc]} where the first day you chose gives ${nice(d)}. Check the first day.`,1);
@@ -183,7 +180,7 @@ $('file').onchange=async ev=>{
     if(parts.length>1||(prev&&prev!==v))delete plan[d][n];
    }}
   queue=issues;
-  ask(`<h3>Check before saving</h3><p>${r} days read. ${issues.length?issues.length+' conflicts: choose one value each. Anything left unchosen is not changed.':'No conflicts.'}</p>${skipped.size?`<p>Skipped removed employees: ${esc([...skipped].join(', '))}</p>`:''}${issues.some(x=>x.file)?'<button id="all">Use the file for all changes</button>':''}<ul>`+
+  ask(`<h3>Check before saving</h3><p>${r} days read. ${issues.length?issues.length+' conflicts: choose one value each. Anything left unchosen is not changed.':'No conflicts.'}</p>${skipped.size?`<p>Skipped removed employees: ${esc([...skipped].join(', '))}</p>`:''}${unknown.size?`<p>Not on the employee list, so skipped. Ask Back Office to add them: ${esc([...unknown].join(', '))}</p>`:''}${issues.some(x=>x.file)?'<button id="all">Use the file for all changes</button>':''}<ul>`+
    issues.map((x,i)=>`<li>${esc(x.n)}, ${nice(x.d)}. ${esc(x.text)}<br><select id="i${i}">${x.keep?'':opt('','Leave unchanged')}${x.opts.map(o=>opt(o,o===x.keep?'Keep '+o:o)).join('')}</select></li>`).join('')+'</ul>',
   async()=>{queue.forEach((x,i)=>{const v=$('i'+i).value;if(v&&v!==x.keep)plan[x.d][x.n]=v});
    if(emps.length>L.emps.length&&!await saveList({...L,emps}))return;
@@ -191,7 +188,9 @@ $('file').onchange=async ev=>{
    if(await bulk(ch)){from=start;render();say('Upload saved.')}});
   if($('all'))$('all').onclick=()=>queue.forEach((x,i)=>{if(x.file)$('i'+i).value=x.file});
  }catch(e){say('Could not read that file. Upload an Excel or CSV file laid out like your schedule.',1)}};
-$('exp').onclick=()=>{
+$('exp').onclick=async()=>{
+ if(unsaved.length)return say('You have unsaved changes. Click Save first, then export.',1);
+ try{apply(await api('state'))}catch(e){if(e.message!=='auth')say('Could not load the latest schedule. Check your connection and try again.',1);return}
  const used=Object.keys(days).filter(d=>Object.values(days[d]).some(v=>v)).sort(),D=[];
  for(let d=used[0];d&&d<=used[used.length-1];d=add(d,1))D.push(d);
  if(!D.length)return say('There is no schedule to export yet.',1);
@@ -210,8 +209,24 @@ $('exp').onclick=()=>{
  sheet('Upload format',[['Day','Date',...E],...D.map(d=>[...head(d),...E.map(e=>txt(val(d,e)))])]);
  const url=URL.createObjectURL(new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');
  a.href=url;a.download=`schedule-${D[0]}-to-${D[D.length-1]}.xlsx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000)};
+$('save').onclick=async()=>{
+ const b=$('save');b.disabled=true;let rejected=0;
+ try{const q=unsaved.splice(0);
+  for(let i=0;i<q.length;i++){try{apply(await api(q[i].path,q[i].body))}catch(e){
+   if(!lost(e)){rejected++;continue}
+   unsaved.push(...q.slice(i));break}}
+  if(unsaved.length)return say(`${unsaved.length} change${unsaved.length>1?'s':''} could not be saved yet. Check your connection and click Save again.`,1);
+  apply(await api('state'));
+  say(`All changes saved at ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}.`+(rejected?` ${rejected} could not be applied because the schedule changed.`:''))
+ }catch(e){if(e.message!=='auth')say('Could not confirm the save. Check your connection and click Save again.',1)}
+ finally{b.disabled=false}};
+addEventListener('beforeunload',e=>{if(unsaved.length){e.preventDefault();e.returnValue=''}});
+function doLogout(){out=true;unsaved.length=0;days={};L={emps:[],stores:[],former:[],info:{}};P=[];last='';render();setMsg('You have been logged out.');$('bye').showModal()}
+$('logout').onclick=()=>unsaved.length?ask(`<h3>Log out?</h3><p>${unsaved.length} change${unsaved.length>1?'s are':' is'} not saved yet and will be lost.</p>`,doLogout,'Log out anyway'):doLogout();
+$('bye').addEventListener('cancel',e=>e.preventDefault());
+$('back').onclick=async()=>{try{apply(await api('state'));out=false;$('bye').close();status()}catch(e){setMsg(e.message,1)}};
 $('start').value=from;
-(async()=>{if(!pass)login();else{try{apply(await api('state'));status()}catch(e){if(e.message!=='auth')setMsg(e.message,1)}}
+(async()=>{try{apply(await api('state'));status()}catch(e){setMsg(e.message,1)}
  setInterval(load,5000);document.addEventListener('visibilitychange',load)})();
 </script><script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie_light.min.js"></script>
 <script>

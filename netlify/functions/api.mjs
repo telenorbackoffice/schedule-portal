@@ -1,5 +1,4 @@
 import { getStore } from "@netlify/blobs";
-import { timingSafeEqual } from "node:crypto";
 import seed from "../lib/seed.mjs";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -8,7 +7,6 @@ const clean = (n) => typeof n === "string" && n.trim() && n.length <= 80 && !BAD
 const mk = (d) => "days-" + d.slice(0, 7);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 class HttpErr extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
-const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
 const readMonth = async (s, key) => (await s.get(key, { type: "json" })) || {};
 
@@ -72,9 +70,6 @@ async function applyChanges(s, lists, changes, mode) {
 }
 
 export default async (req) => {
-  const pass = process.env.PORTAL_PASSCODE;
-  if (!pass) return json({ error: "Set the PORTAL_PASSCODE environment variable in Netlify, then redeploy." }, 500);
-  if (!same(req.headers.get("x-passcode") || "", pass)) return json({ error: "Wrong passcode." }, 401);
   try {
     const route = new URL(req.url).pathname.replace(/^\/api\/?/, "");
     const s = getStore({ name: "schedule", consistency: "strong" });

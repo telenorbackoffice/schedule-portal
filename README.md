@@ -16,7 +16,7 @@ netlify/lib/seed.mjs
 
 ## Who can do what
 - **Admin** (you): everything. Fill in schedules, upload Excel, export Excel, copy the previous 2 weeks, All Clear, manage employees and stores, create and remove user logins, reset access codes, read the activity log.
-- **Users** (JP and others you create): sign in and fill in the schedule only, in JP Format or Back Office Format. They do not see Upload, Export, All Clear, Copy, Employees or Settings, and the server refuses those actions.
+- **Users** (JP and others you create): sign in and fill in the schedule only, in JP Format or Back Office Format. In JP Format each employee chip has an **Off** button (and the OFF column) to mark that person as Off for the day; in Back Office Format use the OFF option in the cell. They do not see Upload, Export, All Clear, Copy, Employees or Settings, and the server refuses those actions.
 - **Activity log** (Settings tab, admin only): every login, logout, schedule change (employee, date, old and new value), upload, All Clear, employee change, user change and export, with the username and the time. The log is also added to the Excel export as the "Activity log" sheet.
 
 ## Setup (once, before the first deploy)
@@ -34,6 +34,7 @@ Changing `ADMIN_ACCESS_CODE` later and redeploying changes the admin's code.
 Do not use drag-and-drop deploys. The backend needs its dependency installed.
 
 ## Notes
+- The portal opens on the current 2-week schedule (the period that contains today), marked "Current schedule" with today's row highlighted. Use the **Today** button to jump back. If the page is left open past midnight into a new period, it moves forward by itself unless you were browsing another period.
 - Data lives in Netlify Blobs on your site. Use Export Excel for backups.
 - Screens refresh about every 5 seconds.
 - Users can see the schedule on screen, so hiding Export for them is a convenience rule. The upload, employee and settings restrictions are enforced by the server.

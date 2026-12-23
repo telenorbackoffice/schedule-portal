@@ -46,10 +46,13 @@ dialog::backdrop{background:rgba(10,30,60,.28);-webkit-backdrop-filter:blur(6px)
 .spacer{flex:1}.who{font-weight:600;color:var(--m);font-size:12.5px}
 [hidden]{display:none!important}.who{font-weight:600;color:var(--m);font-size:12.5px}
 #set h3{margin:4px 0 8px}#set table{margin-bottom:14px;width:auto;min-width:60%}#set p{margin:0 0 10px;color:var(--m)}
+.cb{display:flex;align-items:center;gap:2px}.chip button[data-off]{font-size:11px;font-weight:700;color:#c40f1a;border:1px solid rgba(233,150,150,.8);border-radius:999px;padding:0 8px;line-height:18px;background:rgba(255,235,235,.8)}.chip button[data-off]:hover{background:rgba(255,222,222,1);color:#c40f1a}
+.per{font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;background:rgba(210,235,255,.9)}.per.cur{background:#d9f7e3;color:#0b6a2b}.per.past{background:#ffe8e2;color:#9a2410}
+td.now,tr:nth-child(odd) td.now{background:rgba(255,236,160,.96);box-shadow:inset 4px 0 0 #e8a100}.tag.now{background:#e8a100;color:#fff;border-color:transparent}
 </style></head><body>
 <div id="bgAnim" aria-hidden="true"></div>
 <h1><span>Store schedule portal</span><img src="time-management.svg" alt="Animated clock and calendar" width="96" height="96"></h1>
-<div class="bar"><button id="vs">JP Format</button><button id="ve">Back Office Format</button><button id="vm">Employees</button><button id="vt">Settings</button><button id="prev" aria-label="Previous two weeks">‹</button><b id="range"></b><button id="next" aria-label="Next two weeks">›</button><span class="spacer"></span><span id="who" class="who"></span><button id="save" class="on">Save</button><button id="logout">Logout</button></div>
+<div class="bar"><button id="vs">JP Format</button><button id="ve">Back Office Format</button><button id="vm">Employees</button><button id="vt">Settings</button><button id="prev" aria-label="Previous two weeks">‹</button><b id="range"></b><span id="per" class="per"></span><button id="tod">Today</button><button id="next" aria-label="Next two weeks">›</button><span class="spacer"></span><span id="who" class="who"></span><button id="save" class="on">Save</button><button id="logout">Logout</button></div>
 <div class="bar" id="upbar"><label>Upload Excel, first day <input type="date" id="start"></label><input type="file" id="file" accept=".xlsx,.xls,.csv"></div>
 <div class="bar"><button id="copy">Copy previous 2 weeks</button><button id="addE">Add employee</button><button id="addS">Add store</button><button id="exp">Export Excel</button><button id="clr" style="color:#9a2410;border-color:#9a2410">All Clear</button></div>
 <div id="msg" role="status">Loading schedule…</div><div class="wrap" id="wrapmain"><table id="g"></table></div><div class="wrap" id="setwrap" hidden><div id="set" style="padding:14px"></div></div>
@@ -60,9 +63,9 @@ dialog::backdrop{background:rgba(10,30,60,.28);-webkit-backdrop-filter:blur(6px)
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const iso=d=>d.toISOString().slice(0,10),add=(s,n)=>{const d=new Date(s+'T00:00Z');d.setUTCDate(d.getUTCDate()+n);return iso(d)};
 const nice=s=>new Date(s+'T00:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'});
-const today=()=>new Date().toLocaleDateString('en-CA'),A0='2026-11-30';
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')},A0='2026-11-30';
 const periodStart=t=>add(A0,Math.max(0,Math.floor((Date.parse(t)-Date.parse(A0))/864e5/14))*14);
-let days={},L={emps:[],stores:[],former:[],info:{}},P=[],view='s',from=periodStart(today()),queue=[],last='',lastSay=0,token='',me=null,users=[],logs=[],lf='';
+let days={},L={emps:[],stores:[],former:[],info:{}},P=[],view='s',from=periodStart(today()),queue=[],curDay=today(),last='',lastSay=0,token='',me=null,users=[],logs=[],lf='';
 try{const x=JSON.parse(sessionStorage.getItem('pp')||'null');if(x&&x.t){token=x.t;me={username:x.u,role:x.r}}}catch(e){}
 const dates=()=>Array.from({length:14},(_,i)=>add(from,i));
 const get=(d,e)=>(days[d]||{})[e]||'';
@@ -79,7 +82,9 @@ async function api(path,body){
  if(!r.ok){const e=new Error(j.error||'Request failed');e.status=r.status;e.data=j;throw e}
  return j}
 function apply(j){days=j.days;L={emps:j.lists.emps,stores:j.lists.stores,former:j.lists.former||[],info:j.lists.info||{}};last=JSON.stringify(j);render()}
+function roll(){const n=today();if(n===curDay)return;const was=periodStart(curDay)===from;curDay=n;if(was){from=periodStart(n);$('start').value=from}render()}
 async function load(){
+ roll();
  if(document.hidden||!token||$('login').open)return;
  try{const j=await api('state'),a=document.activeElement;
   if(JSON.stringify(j)===last)return;
@@ -99,12 +104,14 @@ async function assign(d,e,v,isNew){
  catch(x){if(lost(x)){unsaved.push({path:'assign',body:{date:d,emp:e,store:v,mode:isNew?'add':'set'}});render();if(x.message!=='auth')say('Not saved yet. Click Save to try again.',1);return}render();
   say(x.status===409?`Blocked: ${e} is already at ${x.data.current} on ${nice(d)}. Remove that assignment first.`:x.message,1)}}
 // ---- views
+const dc=d=>d===today()?`<td class="now">${nice(d)}<br><span class="tag now">TODAY</span>${hn(d)}</td>`:`<td>${nice(d)}${hn(d)}</td>`;
 const opt=(v,t,sel)=>`<option value="${esc(v)}"${sel?' selected':''}>${esc(t)}</option>`;
 // Fixed-date holidays, recognised every year. Shown only where nobody has been scheduled.
 const HOL={'11-26':'Thanksgiving Day','12-25':'Christmas Day','01-01':"New Year's Day"},hol=d=>HOL[d.slice(5)]||'',
  hn=d=>hol(d)?`<br><span class="tag hol">${esc(hol(d))}</span>`:'';
 function render(){
- const D=dates();$('range').textContent=nice(D[0])+' to '+nice(D[13]);
+ const D=dates(),cp=periodStart(today());$('range').textContent=nice(D[0])+' to '+nice(D[13]);
+ const pe=from===cp?['Current schedule','cur']:from<cp?['Past schedule','past']:['Upcoming schedule','next'];$('per').textContent=pe[0];$('per').className='per '+pe[1];
  if(!(me&&me.role==='admin')&&(view==='m'||view==='t'))view='s';
  for(const [i,v] of [['vs','s'],['ve','e'],['vm','m'],['vt','t']])$(i).className=view===v?'on':'';
  $('wrapmain').hidden=view==='t';$('setwrap').hidden=view!=='t';
@@ -115,10 +122,10 @@ function render(){
   h='<tr><th>Name</th><th>Status</th><th>Actions</th></tr>'+[...L.emps,...L.former].map((e,i)=>
    `<tr><td>${esc(e)}</td><td>${gone(e)?'Removed':'Working'}</td><td><button data-ed="${i}">Edit</button> <button data-${gone(e)?'res':'del'}="${i}">${gone(e)?'Restore':'Remove'}</button></td></tr>`).join('');
  }else if(view==='e'){
-  h='<tr><th>Date</th>'+P.map(e=>`<th>${esc(e)}${gone(e)?' (removed)':''}</th>`).join('')+'</tr>'+D.map(d=>`<tr><td>${nice(d)}${hn(d)}</td>`+P.map((e,i)=>{const v=get(d,e),q=v[0]==='?';
+  h='<tr><th>Date</th>'+P.map(e=>`<th>${esc(e)}${gone(e)?' (removed)':''}</th>`).join('')+'</tr>'+D.map(d=>`<tr>${dc(d)}`+P.map((e,i)=>{const v=get(d,e),q=v[0]==='?';
    return `<td><select class="${q?'bad':v==='Off'?'off':!v&&hol(d)?'hol':''}" data-d="${d}" data-e="${i}"${gone(e)?' disabled':''} aria-label="${esc(e)} ${d}">${opt('',hol(d)?'HOLIDAY':'',!v)}${q?opt(v,'Pick one: '+v.slice(1),1):''}${['Off',...L.stores].map(s=>opt(s,s==='Off'?'OFF':s,s===v)).join('')}</select></td>`}).join('')+'</tr>').join('');
  }else{
-  h='<tr><th>Date</th>'+[...L.stores,'Off'].map(s=>s==='Off'?'<th class="offh">OFF</th>':`<th>${esc(s)}</th>`).join('')+'</tr>'+D.map(d=>`<tr><td>${nice(d)}${hn(d)}</td>`+[...L.stores,'Off'].map(s=>'<td>'+(hol(d)&&s!=='Off'&&!P.some(e=>get(d,e)===s)?'<div class="tag hol">HOLIDAY</div>':'')+P.map((e,i)=>get(d,e)===s?`<div class="chip${s==='Off'?' off':''}">${esc(e)}<button data-rm="${i}" data-d="${d}" aria-label="Remove ${esc(e)}">×</button></div>`:'').join('')+
+  h='<tr><th>Date</th>'+[...L.stores,'Off'].map(s=>s==='Off'?'<th class="offh">OFF</th>':`<th>${esc(s)}</th>`).join('')+'</tr>'+D.map(d=>`<tr>${dc(d)}`+[...L.stores,'Off'].map(s=>'<td>'+(hol(d)&&s!=='Off'&&!P.some(e=>get(d,e)===s)?'<div class="tag hol">HOLIDAY</div>':'')+P.map((e,i)=>get(d,e)===s?`<div class="chip${s==='Off'?' off':''}">${esc(e)}<span class="cb">${s==='Off'?'':`<button data-off="${i}" data-d="${d}" title="Mark ${esc(e)} as Off" aria-label="Mark ${esc(e)} as Off on ${d}">Off</button>`}<button data-rm="${i}" data-d="${d}" aria-label="Remove ${esc(e)}">×</button></span></div>`:'').join('')+
    `<input list="empl" data-d="${d}" data-s="${esc(s)}" placeholder="+ Add / search" autocomplete="off" aria-label="Search and add employee to ${esc(s)} ${d}"></td>`).join('')+'</tr>').join('');
  }
  const ae=document.activeElement,keep=ae&&ae.tagName==='INPUT'&&ae.dataset.s!==undefined&&ae.value?{d:ae.dataset.d,s:ae.dataset.s,v:ae.value}:null;
@@ -126,12 +133,12 @@ function render(){
  $('empl').innerHTML=L.emps.map(e=>`<option value="${esc(e)}">`).join('');
  if(keep){const n=[...$('g').querySelectorAll('input')].find(i=>i.dataset.d===keep.d&&i.dataset.s===keep.s);if(n){n.value=keep.v;n.focus()}}}
 $('g').onchange=ev=>{const t=ev.target,{d,e,s}=t.dataset;
- if(s!==undefined){const q=t.value.trim();if(q){const m=L.emps.find(x=>x.toLowerCase()===q.toLowerCase());t.value='';if(m)assign(d,m,s,true);else say('No employee named "'+q+'". Pick a name from the list.',1)}}else if(e!==undefined)assign(d,P[e],t.value)};
-$('g').onclick=ev=>{const t=ev.target;if(t.dataset.rm!==undefined)assign(t.dataset.d,P[t.dataset.rm],'');
+ if(s!==undefined){const q=t.value.trim();if(q){const m=L.emps.find(x=>x.toLowerCase()===q.toLowerCase());t.value='';if(m)assign(d,m,s,s!=='Off');else say('No employee named "'+q+'". Pick a name from the list.',1)}}else if(e!==undefined)assign(d,P[e],t.value)};
+$('g').onclick=ev=>{const t=ev.target;if(t.dataset.rm!==undefined)assign(t.dataset.d,P[t.dataset.rm],'');if(t.dataset.off!==undefined)assign(t.dataset.d,P[t.dataset.off],'Off');
  const {ed,del,res}=t.dataset,a=[...L.emps,...L.former];
  if(ed!==undefined)form(a[ed]);if(del!==undefined)remove(a[del]);
  if(res!==undefined)saveList({...L,emps:[...L.emps,a[res]],former:L.former.filter(x=>x!==a[res])})};
-$('vs').onclick=()=>{view='s';render()};$('ve').onclick=()=>{view='e';render()};$('vm').onclick=()=>{view='m';render()};$('vt').onclick=()=>{view='t';render();loadSettings()};$('prev').onclick=()=>{from=add(from,-14);render()};$('next').onclick=()=>{from=add(from,14);render()};
+$('vs').onclick=()=>{view='s';render()};$('ve').onclick=()=>{view='e';render()};$('vm').onclick=()=>{view='m';render()};$('vt').onclick=()=>{view='t';render();loadSettings()};$('tod').onclick=()=>{curDay=today();from=periodStart(curDay);$('start').value=from;render()};$('prev').onclick=()=>{from=add(from,-14);render()};$('next').onclick=()=>{from=add(from,14);render()};
 function ask(body,ok,label='Save'){const g=$('dlg');g.innerHTML=body+'<div class="bar" style="margin-top:14px"><button id="ok" class="on">'+label+'</button><button id="no">Cancel</button></div>';g.showModal();
  $('no').onclick=()=>g.close();$('ok').onclick=async()=>{await ok();g.close()}}
 const badName=n=>!n||n.length>80||/[.\/\\~*\[\]?]/.test(n);
@@ -243,7 +250,7 @@ async function submitLogin(){
  const b=$('lgo');b.disabled=true;
  try{const x=await api('login',{username:$('un').value.trim(),code:$('pw').value});
   token=x.token;me={username:x.username,role:x.role};try{sessionStorage.setItem('pp',JSON.stringify({t:token,u:me.username,r:me.role}))}catch(e){}
-  $('pw').value='';applyRole();apply(await api('state'));$('login').close();status()}
+  $('pw').value='';curDay=today();from=periodStart(curDay);$('start').value=from;applyRole();apply(await api('state'));$('login').close();status()}
  catch(e){if(e.message!=='auth')$('lerr').textContent=e.message}
  finally{b.disabled=false}}
 $('lgo').onclick=submitLogin;$('un').onkeydown=$('pw').onkeydown=e=>{if(e.key==='Enter')submitLogin()};
